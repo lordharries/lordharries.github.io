@@ -1078,6 +1078,75 @@ function cardVotes() {
       ${fp.total ? `<div><span>First pick wins</span><b>${pct(fp.then_won, fp.total)}% <span class="muted small">(${fp.then_won} of ${fp.total})</span></b></div>` : ''}</div>`, 'wide');
 }
 
+function cardGolden() {
+  const D = S.standard; if (D.length < 12) return '';
+  return card('Golden eras', 'Rolling win rate over the last N decided episodes. Shaded blocks mark each host\'s best run.',
+    `<div class="seg" id="ge-seg" role="group" aria-label="Window size">${[5, 10, 20].map(n => `<button data-n="${n}" class="${n === 10 ? 'on' : ''}">Last ${n}</button>`).join('')}</div>
+     <svg id="ge-chart" class="chart" viewBox="0 0 800 220" role="img" aria-label="Rolling win rate" style="margin-top:12px"></svg>
+     <div id="ge-read" class="kv" style="margin-top:8px"></div>`, 'wide', 'ge-card');
+}
+function mountGolden(root) {
+  const svg = $('#ge-chart', root); if (!svg) return;
+  const D = S.standard, W = 800, H = 220, L = 58, R = 12, T = 12, B = 22;
+  const draw = N => {
+    const g = D.map(e => e.winner === 'Graham' ? 1 : 0);
+    const rows = []; for (let k = N - 1; k < D.length; k++) { const w = sum(g.slice(k - N + 1, k + 1)); rows.push({ k, w, from: D[k - N + 1], to: D[k] }); }
+    const x = k => L + k * (W - L - R) / Math.max(1, D.length - 1), y = v => T + (1 - v) * (H - T - B);
+    const bestG = rows.reduce((a, b) => b.w > a.w ? b : a), bestI = rows.reduce((a, b) => (N - b.w) > (N - a.w) ? b : a);
+    const band = (r, c) => `<rect x="${x(r.k - N + 1)}" y="${T}" width="${Math.max(3, x(r.k) - x(r.k - N + 1))}" height="${H - T - B}" fill="${c}" opacity=".16"/>`;
+    const path = rows.map((r, i) => `${i ? 'L' : 'M'}${x(r.k).toFixed(1)} ${y(r.w / N).toFixed(1)}`).join(' ');
+    svg.innerHTML = `${[0, .5, 1].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" ${v === .5 ? 'stroke-dasharray="4 4"' : ''}/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v === 1 ? 'Graham' : v === 0 ? 'Ian' : '50%'}</text>`).join('')}
+      ${band(bestG, 'var(--graham)')}${band(bestI, 'var(--ian)')}
+      <path d="${path}" fill="none" stroke="var(--brand)" stroke-width="3" stroke-linejoin="round"/>`;
+    const fmt = (h, r, wins) => `<div><span>${dot(h)}${h}'s best ${N}</span><b>${wins} wins from <a href="#/episodes/${r.from.n}">Ep ${r.from.n}</a> to <a href="#/episodes/${r.to.n}">Ep ${r.to.n}</a></b></div>`;
+    const cur = rows[rows.length - 1];
+    $('#ge-read', root).innerHTML = fmt('Graham', bestG, bestG.w) + fmt('Ian', bestI, N - bestI.w) +
+      `<div><span>Form right now</span><b>${cur.w >= N - cur.w ? dot('Graham') + 'Graham' : dot('Ian') + 'Ian'} ${Math.max(cur.w, N - cur.w)} of the last ${N}</b></div>`;
+  };
+  draw(10);
+  $('#ge-seg', root).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $$('#ge-seg button', root).forEach(x => x.classList.toggle('on', x === b)); draw(Number(b.dataset.n)); });
+}
+
+function cardConsistency() {
+  const one = h => {
+    const ps = EPS.filter(e => e.final.length).flatMap(e => e.picks.filter(p => p.by === h));
+    if (!ps.length) return null;
+    const pts = sum(ps.map(p => PTS[p.fr] || 0)), n = ps.length;
+    const top3 = ps.filter(p => p.fr).length, wins = ps.filter(p => p.fr === 1).length;
+    const mean = pts / n, sd = Math.sqrt(sum(ps.map(p => ((PTS[p.fr] || 0) - mean) ** 2)) / n);
+    const risky = ps.filter(p => p.fr === 1 || !p.fr).length;
+    return { h, n, top3: pct(top3, n), wins: pct(wins, n), avg: mean.toFixed(2), sd: sd.toFixed(2), risky: pct(risky, n) };
+  };
+  const a = one('Graham'), b = one('Ian'); if (!a || !b) return '';
+  const steadier = +a.sd < +b.sd ? a : b, riskier = steadier === a ? b : a;
+  const col = r => `<div><h4>${dot(r.h)}${r.h}</h4><div class="mini">
+      <div><b>${r.top3}%</b><span>of picks reach the top 3</span></div><div><b>${r.avg}</b><span>points per pick</span></div><div><b>${r.risky}%</b><span>win or get nothing</span></div></div></div>`;
+  return card('Safe hands or wild cards?', `Every pick in a ranked episode counts. "Win or get nothing" is the boom or bust rate, the higher the riskier.`,
+    `<div class="acc">${col(a)}${col(b)}</div>
+     <p style="margin:14px 0 0"><b>${esc(steadier.h)}</b> is the steadier of the two (spread ${steadier.sd} vs ${riskier.sd}). <b>${esc(riskier.h)}</b> is the one swinging for the fences.</p>`);
+}
+
+function cardUndraftedDeep() {
+  const rows = (PD.undrafted || []).flatMap(u => (u.drafts || []).map(d => ({ d, title: u.title, ep: u.ep_num })));
+  if (!rows.length) return '';
+  const fp = {}; HOSTS.forEach(h => fp[h] = { n: 0, w: 0 });
+  rows.forEach(({ d }) => { if (fp[d.first_pick]) { fp[d.first_pick].n++; if (d.winner === d.first_pick) fp[d.first_pick].w++; } });
+  const voted = rows.filter(({ d }) => (Number(d.g_votes) || 0) + (Number(d.i_votes) || 0) > 0).map(r => ({ ...r, g: +r.d.g_votes || 0, i: +r.d.i_votes || 0 }));
+  voted.forEach(r => { r.tot = r.g + r.i; r.m = Math.abs(r.g - r.i) / r.tot; });
+  const list = (arr, f) => arr.slice(0, 5).map(r => `<div><span>${esc(r.d.subject || r.title)}</span><b>${f(r)}</b></div>`).join('');
+  const meaningful = voted.filter(r => r.tot >= 10);
+  const close = meaningful.sort((a, b) => a.m - b.m);
+  const land = voted.slice().sort((a, b) => b.m - a.m);
+  const busy = voted.slice().sort((a, b) => b.tot - a.tot);
+  const fpRow = h => `<div><span>${dot(h)}${h} picks first</span><b>${fp[h].n ? `wins ${pct(fp[h].w, fp[h].n)}% (${fp[h].w} of ${fp[h].n})` : 'never yet'}</b></div>`;
+  const vr = r => `${r.g}-${r.i}`;
+  return card('Undrafted deep dive', 'Who the audience backs, and which topics split them.',
+    `<div class="kv">${fpRow('Graham')}${fpRow('Ian')}</div>
+     ${close.length ? `<div class="d-h" style="margin-top:20px">Most divisive (closest votes)</div><div class="kv">${list(close, r => `${vr(r)} · ${r.d.winner ? esc(r.d.winner) : 'no winner'}`)}</div>` : ''}
+     ${land.length ? `<div class="d-h">Landslides</div><div class="kv">${list(land, r => `${vr(r)} · ${r.d.winner ? esc(r.d.winner) : 'no winner'}`)}</div>` : ''}
+     ${busy.length ? `<div class="d-h">Most votes cast</div><div class="kv">${list(busy, r => `${r.tot} votes`)}</div>` : ''}`, 'wide');
+}
+
 PAGES.analytics = {
   title: 'Analytics',
   render() {
@@ -1085,15 +1154,15 @@ PAGES.analytics = {
     return `
     <div class="page-h"><p class="eyebrow">The numbers</p><h2>Analytics</h2><p>Everything we have ever argued about, turned into charts nobody asked for.</p></div>
     <nav class="subnav" id="subnav" aria-label="Sections">${SECS.map(([id, l], k) => `<a href="#" data-sec="${id}" class="${k ? '' : 'on'}">${l}</a>`).join('')}</nav>
-    ${sec('a-score', 'Scoreboard', safe(cardScore) + safe(cardYears) + safe(cardStreaks) + safe(cardRanks))}
-    ${sec('a-hosts', 'Face-off', safe(cardFaceoff) + safe(cardAccuracy) + safe(cardSnubs))}
+    ${sec('a-score', 'Scoreboard', safe(cardScore) + safe(cardGolden) + safe(cardYears) + safe(cardStreaks) + safe(cardRanks))}
+    ${sec('a-hosts', 'Face-off', safe(cardFaceoff) + safe(cardConsistency) + safe(cardAccuracy) + safe(cardSnubs))}
     ${sec('a-eps', 'Episodes', safe(cardPerYear) + safe(cardTypes) + safe(cardTrivia))}
     ${sec('a-picks', 'Picks', safe(cardTopPicks))}
     ${sec('a-recs', 'Recommendations', safe(cardRecs) + safe(cardMids) + safe(cardCrossover))}
-    ${sec('a-und', 'Undrafted', safe(cardUndrafted) + safe(cardVotes))}`;
+    ${sec('a-und', 'Undrafted', safe(cardUndrafted) + safe(cardUndraftedDeep) + safe(cardVotes))}`;
   },
   mount(root) {
-    safe(() => mountScore(root)); safe(snubShuffle);
+    safe(() => mountScore(root)); safe(() => mountGolden(root)); safe(snubShuffle);
     const nav = $('#subnav', root);
     nav.addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); const t = document.getElementById(a.dataset.sec); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     const links = $$('a', nav), map = new Map(links.map(a => [a.dataset.sec, a]));
