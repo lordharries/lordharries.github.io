@@ -170,6 +170,22 @@ select.field{width:auto;padding:10px 14px;font-size:14.5px;appearance:none;backg
   .ep-result small{display:inline}
 }
 
+/* timeline */
+.tl-read{min-height:44px;padding:10px 14px;margin-bottom:14px;border-radius:14px;background:var(--surface);border:1px solid var(--line);font-size:14px;color:var(--muted)}
+.tl-read b{color:var(--ink)}
+.tl-year{margin-bottom:22px}
+.tl-year h4{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:20px;margin-bottom:10px}
+.tl-year h4 span{font:500 13px var(--body);color:var(--muted)}
+.tl-dots{display:flex;flex-wrap:wrap;gap:6px}
+.tl-dot{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:700 11px var(--head);text-decoration:none;background:var(--surface2);color:var(--muted);border:1.5px dashed var(--line);transition:transform .1s}
+.tl-dot:hover,.tl-dot:focus-visible{transform:scale(1.2)}
+.tl-dot.g{background:var(--graham);color:#fff;border:0}
+.tl-dot.i{background:var(--ian);color:var(--bg);border:0}
+.tl-dot.x{background:var(--other);color:#fff;border:0}
+.tl-key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted);margin-bottom:14px}
+.tl-key i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.upd{display:block;font-size:12.5px;margin-top:2px}
+
 /* ───────── drawer ───────── */
 .drawer{position:fixed;inset:0;z-index:80;visibility:hidden}
 .drawer.open{visibility:visible}
@@ -347,7 +363,7 @@ footer a{text-decoration:none;font-weight:500} footer a:hover{color:var(--ink)}
 
   <footer>
     <div class="wrap">
-      <span>The Podcast Nobody Asked For · Patreon archive</span>
+      <span>The Podcast Nobody Asked For · Patreon archive<span class="upd" id="updated"></span></span>
       <nav aria-label="Links">
         <a href="https://podcasts.apple.com/gb/podcast/the-podcast-nobody-asked-for/id1531618753" target="_blank" rel="noopener">Apple</a>
         <a href="https://open.spotify.com/show/6RKT6u2w5B0Uin0czNpx0r" target="_blank" rel="noopener">Spotify</a>
@@ -419,7 +435,7 @@ const isStandard = e => !/year in review|midsommar special/i.test(e.type);
 /* ═════════ state ═════════ */
 let EPS = [], BY_NUM = new Map(), FILMS = [], S = {};
 let PD = { undrafted: [], simple: [], undrafted_picks: [], bonus_points: {}, first_pick_stats: { total: 0, then_won: 0, breakdown: {} }, vote_stats: {} };
-let DATA_READY = false, currentPage = null, renderedHash = null, lastPageHash = '#/episodes', routerBound = false;
+let DATA_UPDATED = null, DATA_READY = false, currentPage = null, renderedHash = null, lastPageHash = '#/episodes', routerBound = false;
 
 /* ═════════ gate ═════════ */
 const unlocked = () => { try { return localStorage.getItem('tpnaf_ok') === '1'; } catch (e) { return false; } };
@@ -465,6 +481,7 @@ function normEp(raw) {
 async function loadData() {
   const res = await fetch(DATA_URL + '?v=' + Date.now(), { cache: 'no-store' });
   if (!res.ok) throw new Error('data.json returned ' + res.status);
+  DATA_UPDATED = null; const lm = res.headers.get('last-modified'); if (lm && !isNaN(new Date(lm))) DATA_UPDATED = new Date(lm);
   const d = await res.json();
   const eps = Array.isArray(d) ? d : (d.eps || []);
   PD = Object.assign({ undrafted: [], simple: [], undrafted_picks: [], bonus_points: {}, first_pick_stats: { total: 0, then_won: 0, breakdown: {} }, vote_stats: {} }, d.patreonData || {});
@@ -740,7 +757,7 @@ PAGES.home = {
 };
 
 /* ── episodes ── */
-const EPF = { q: '', type: 'all', year: 'all', result: 'all', sort: 'desc' };
+const EPF = { q: '', type: 'all', year: 'all', result: 'all', sort: 'desc', view: 'list' };
 function resultBadge(ep) {
   if (!ep.final.length) return '';
   if (ep.winner && HOSTS.includes(ep.winner) && sum(HOSTS.map(h => ep.pts[h])) > 0)
@@ -765,6 +782,25 @@ function epMatch(ep, q) {
   const ex = ep.expect.find(x => has(x)); if (ex) return { ok: true, note: `Expect: <mark>${esc(ex)}</mark>` };
   return { ok: false };
 }
+function dotClass(e) { return !e.final.length ? '' : e.winner === 'Graham' ? 'g' : e.winner === 'Ian' ? 'i' : e.winner ? 'x' : ''; }
+function timelineHtml(list) {
+  const byY = new Map(); list.forEach(e => { const y = e.year || 'Undated'; (byY.get(y) || byY.set(y, []).get(y)).push(e); });
+  const ys = [...byY.keys()].sort((a, b) => EPF.sort === 'asc' ? a - b : b - a);
+  return `<div class="tl-key"><span><i style="background:var(--graham)"></i>Graham won</span><span><i style="background:var(--ian)"></i>Ian won</span><span><i style="background:var(--other)"></i>Other</span><span><i style="background:var(--surface2);border:1.5px dashed var(--line)"></i>No ranking</span></div>
+    <div class="tl-read" id="tl-read">Hover or tap a dot to see the episode.</div>
+    ${ys.map(y => { const eps = byY.get(y).slice().sort((a, b) => EPF.sort === 'asc' ? a.n - b.n : b.n - a.n);
+      const g = eps.filter(e => e.winner === 'Graham').length, i = eps.filter(e => e.winner === 'Ian').length;
+      return `<div class="tl-year"><h4>${y}<span>${plural(eps.length, 'episode')}${g + i ? ` · Graham ${g}, Ian ${i}` : ''}</span></h4><div class="tl-dots">${eps.map(e =>
+        `<a class="tl-dot ${dotClass(e)}" href="#/episodes/${e.n}" data-n="${e.n}" aria-label="Episode ${e.n}: ${esc(e.title)}">${e.n}</a>`).join('')}</div></div>`; }).join('')}`;
+}
+function bindTimeline(box) {
+  const read = $('#tl-read', box); if (!read) return;
+  const show = a => { const e = BY_NUM.get(Number(a.dataset.n)); if (!e) return;
+    const res = e.winner && sum(HOSTS.map(h => e.pts[h])) > 0 ? ` · ${dot(e.winner)}${esc(e.winner)} won ${e.pts.Graham}-${e.pts.Ian}` : e.winner ? ` · ${esc(e.winner)} won` : ' · no ranking';
+    read.innerHTML = `<b>Ep ${e.n}</b> · ${esc(e.title)} · ${fmtDate(e.date)}${res}`; };
+  box.addEventListener('mouseover', ev => { const a = ev.target.closest('.tl-dot'); if (a) show(a); });
+  box.addEventListener('focusin', ev => { const a = ev.target.closest('.tl-dot'); if (a) show(a); });
+}
 PAGES.episodes = {
   title: 'Episodes',
   render() {
@@ -773,6 +809,7 @@ PAGES.episodes = {
     return `
     <div class="page-h"><p class="eyebrow">The archive</p><h2>Episodes</h2><p>Search by title, or by anything picked or recommended in an episode.</p></div>
     <div class="controls">
+      <div class="seg" id="ep-view" role="group" aria-label="View"><button data-v="list" class="${EPF.view === 'list' ? 'on' : ''}">List</button><button data-v="timeline" class="${EPF.view === 'timeline' ? 'on' : ''}">Timeline</button></div>
       <input id="ep-q" class="field grow" type="search" placeholder="Search episodes, films, topics…" value="${esc(EPF.q)}" aria-label="Search episodes">
       <select id="ep-type" class="field" aria-label="Episode type"><option value="all">All types</option>${types.map(t => `<option ${EPF.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <select id="ep-year" class="field" aria-label="Year"><option value="all">All years</option>${years.map(y => `<option ${String(EPF.year) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}</select>
@@ -793,9 +830,13 @@ PAGES.episodes = {
       else if (EPF.result === 'none') rows = rows.filter(r => !r.e.final.length);
       rows.sort((a, b) => EPF.sort === 'asc' ? a.e.n - b.e.n : b.e.n - a.e.n);
       $('#ep-count', root).textContent = `${plural(rows.length, 'episode')}`;
-      $('#ep-list', root).innerHTML = rows.length ? rows.map(r => epRow(r.e, r.m.note)).join('') : '<div class="empty">Nothing matches. Impressive, honestly.</div>';
+      const box = $('#ep-list', root);
+      if (!rows.length) { box.className = 'list'; box.innerHTML = '<div class="empty">Nothing matches. Impressive, honestly.</div>'; return; }
+      if (EPF.view === 'timeline') { box.className = ''; box.innerHTML = timelineHtml(rows.map(r => r.e)); bindTimeline(box); }
+      else { box.className = 'list'; box.innerHTML = rows.map(r => epRow(r.e, r.m.note)).join(''); }
     };
     const bind = (id, key, ev = 'change') => $(id, root).addEventListener(ev, e => { EPF[key] = e.target.value; draw(); });
+    $('#ep-view', root).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; EPF.view = b.dataset.v; $$('#ep-view button', root).forEach(x => x.classList.toggle('on', x === b)); draw(); });
     bind('#ep-q', 'q', 'input'); bind('#ep-type', 'type'); bind('#ep-year', 'year'); bind('#ep-result', 'result'); bind('#ep-sort', 'sort');
     draw();
   },
@@ -1241,6 +1282,13 @@ async function start() {
     $('#view').innerHTML = `<div class="empty"><h2 style="margin-bottom:8px;color:var(--ink)">Couldn’t load the archive</h2><p>${esc(err.message || err)}</p><button class="btn primary" id="retry">Try again</button></div>`;
     $('#retry').addEventListener('click', start); return;
   }
+  try {
+    const u = $('#updated'); const newest = EPS.map(e => e.date).filter(Boolean).sort((a, b) => b - a)[0];
+    const bits = [];
+    if (DATA_UPDATED) bits.push('Data updated ' + DATA_UPDATED.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
+    if (newest) bits.push('latest episode ' + fmtDate(newest));
+    u.textContent = bits.join(' · ');
+  } catch (e) {}
   if (!routerBound) { window.addEventListener('hashchange', route); routerBound = true; }
   currentPage = null; renderedHash = null; route();
 }
