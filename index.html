@@ -1195,7 +1195,7 @@ PAGES.analytics = {
     return `
     <div class="page-h"><p class="eyebrow">The numbers</p><h2>Analytics</h2><p>Everything we have ever argued about, turned into charts nobody asked for.</p></div>
     <nav class="subnav" id="subnav" aria-label="Sections">${SECS.map(([id, l], k) => `<a href="#" data-sec="${id}" class="${k ? '' : 'on'}">${l}</a>`).join('')}</nav>
-    ${sec('a-score', 'Scoreboard', safe(cardScore) + safe(cardGolden) + safe(cardYears) + safe(cardStreaks) + safe(cardRanks))}
+    ${sec('a-score', 'Scoreboard', safe(cardScore) + safe(cardYears) + safe(cardStreaks) + safe(cardRanks))}
     ${sec('a-hosts', 'Face-off', safe(cardFaceoff) + safe(cardConsistency) + safe(cardAccuracy) + safe(cardSnubs))}
     ${sec('a-eps', 'Episodes', safe(cardPerYear) + safe(cardTypes) + safe(cardTrivia))}
     ${sec('a-picks', 'Picks', safe(cardTopPicks))}
@@ -1203,7 +1203,7 @@ PAGES.analytics = {
     ${sec('a-und', 'Undrafted', safe(cardUndrafted) + safe(cardUndraftedDeep) + safe(cardVotes))}`;
   },
   mount(root) {
-    safe(() => mountScore(root)); safe(() => mountGolden(root)); safe(snubShuffle);
+    safe(() => mountScore(root)); safe(snubShuffle);
     const nav = $('#subnav', root);
     nav.addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); const t = document.getElementById(a.dataset.sec); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     const links = $$('a', nav), map = new Map(links.map(a => [a.dataset.sec, a]));
